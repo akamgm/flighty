@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>✈ Airport Pickup Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/2.0.4/htmx.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #0a0a08;
+    --surface:   #111110;
+    --border:    #2a2a24;
+    --amber:     #f5a623;
+    --amber-dim: #7a5010;
+    --green:     #39d353;
+    --red:       #ff4444;
+    --yellow:    #ffe066;
+    --text:      #c8b88a;
+    --dim:       #4a4538;
+    --font-mono: 'Share Tech Mono', monospace;
+    --font-disp: 'Bebas Neue', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 2rem 1rem;
+    /* subtle scanline texture */
+    background-image: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+  }
+
+  /* ── Header ── */
+  .header {
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    margin-bottom: 2rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1rem;
+  }
+  .header h1 {
+    font-family: var(--font-disp);
+    font-size: 2.8rem;
+    letter-spacing: 0.08em;
+    color: var(--amber);
+    text-shadow: 0 0 20px rgba(245,166,35,0.4);
+    line-height: 1;
+  }
+  .header .sub {
+    font-size: 0.75rem;
+    color: var(--dim);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse 2s ease-in-out infinite;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.3; }
+  }
+
+  /* ── Board wrapper ── */
+  #board {
+    width: 100%;
+    max-width: 680px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1.5rem;
+    box-shadow: 0 0 60px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.03);
+  }
+
+  /* ── Flip-board rows ── */
+  .board-row {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr 1.4fr 1fr;
+    gap: 0.5rem;
+    padding: 0.6rem 0.5rem;
+  }
+  .header-row {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--dim);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 0.2rem;
+  }
+  .data-row {
+    font-size: 1.4rem;
+    color: var(--amber);
+    text-shadow: 0 0 12px rgba(245,166,35,0.5);
+    padding-top: 0.8rem;
+  }
+  .data-row > span {
+    /* flip-tile shimmer on load */
+    animation: fadeIn 0.4s ease;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .mono { font-family: var(--font-mono); }
+
+  .status-scheduled { color: var(--text); }
+  .status-active    { color: var(--green); text-shadow: 0 0 12px rgba(57,211,83,0.5); }
+  .status-landed    { color: var(--amber); }
+  .status-cancelled { color: var(--red);   text-shadow: 0 0 12px rgba(255,68,68,0.5); }
+
+  .badge {
+    display: inline-block;
+    font-size: 0.6rem;
+    padding: 2px 6px;
+    border-radius: 2px;
+    letter-spacing: 0.1em;
+    vertical-align: middle;
+    margin-left: 0.4rem;
+  }
+  .badge.delay {
+    background: rgba(255,68,68,0.15);
+    border: 1px solid var(--red);
+    color: var(--red);
+  }
+
+  /* ── Divider ── */
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 1.2rem 0;
+  }
+
+  /* ── Info grid ── */
+  .info-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.5rem;
+  }
+  .info-cell { padding: 0.5rem; }
+  .info-cell .label {
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    margin-bottom: 0.35rem;
+  }
+  .info-cell .value {
+    font-size: 1rem;
+    color: var(--text);
+  }
+
+  /* ── Departure panel ── */
+  .departure-panel {
+    background: rgba(245,166,35,0.05);
+    border: 1px solid var(--amber-dim);
+    border-radius: 3px;
+    padding: 1.2rem 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    transition: background 0.5s, border-color 0.5s;
+  }
+  .departure-panel.warning {
+    background: rgba(255,224,102,0.07);
+    border-color: var(--yellow);
+  }
+  .departure-panel.urgent {
+    background: rgba(255,68,68,0.1);
+    border-color: var(--red);
+    animation: urgentFlash 1s ease infinite;
+  }
+  @keyframes urgentFlash {
+    0%, 100% { border-color: var(--red); }
+    50%       { border-color: transparent; }
+  }
+
+  .dep-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.18em;
+    color: var(--dim);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .dep-time {
+    font-size: 3rem;
+    color: var(--amber);
+    text-shadow: 0 0 24px rgba(245,166,35,0.6);
+    line-height: 1;
+    letter-spacing: 0.05em;
+  }
+  .dep-sub {
+    font-size: 0.8rem;
+    color: var(--dim);
+    letter-spacing: 0.12em;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .urgent .dep-sub, .urgent .dep-time { color: var(--red); text-shadow: 0 0 20px rgba(255,68,68,0.6); }
+  .warning .dep-sub { color: var(--yellow); }
+
+  /* ── Footer ── */
+  .footer {
+    margin-top: 1rem;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.12em;
+    text-align: right;
+  }
+
+  /* ── Error bar ── */
+  .error-bar {
+    background: rgba(255,68,68,0.1);
+    border: 1px solid var(--red);
+    color: var(--red);
+    padding: 0.5rem 0.8rem;
+    border-radius: 3px;
+    font-size: 0.75rem;
+    margin-bottom: 1rem;
+    letter-spacing: 0.08em;
+  }
+
+  /* ── HTMX indicator ── */
+  .htmx-indicator { display: none; }
+  .htmx-request .htmx-indicator { display: inline; }
+
+  /* ── Settings panel ── */
+  .settings-panel {
+    width: 100%; max-width: 680px;
+    display: flex; align-items: center; gap: 1rem;
+    margin-top: 0.75rem;
+    padding: 0.6rem 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .settings-panel .s-label {
+    font-size: 0.6rem; letter-spacing: 0.18em;
+    color: var(--dim); text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .settings-panel input[type=number] {
+    width: 3.2rem;
+    background: var(--bg); border: 1px solid var(--border);
+    color: var(--amber); font-family: var(--font-mono);
+    font-size: 0.9rem; text-align: center;
+    padding: 0.2rem 0.3rem; border-radius: 2px;
+    outline: none;
+  }
+  .settings-panel input[type=number]:focus { border-color: var(--amber-dim); }
+  .settings-panel .s-unit { font-size: 0.6rem; color: var(--dim); }
+  .settings-sep { flex: 1; }
+
+  @media (max-width: 520px) {
+    .data-row   { font-size: 1rem; }
+    .dep-time   { font-size: 2.2rem; }
+    .info-grid  { grid-template-columns: repeat(2, 1fr); }
+    .board-row  { grid-template-columns: 1fr 1fr; gap: 0.3rem; }
+    .header h1  { font-size: 2rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>✈ ARRIVALS</h1>
+  <span class="sub">Pickup Monitor</span>
+  <div class="dot" title="Live"></div>
+</div>
+
+<div id="board"
+     hx-get="/status/__FLIGHT__"
+     hx-trigger="load, every 30s"
+     hx-swap="innerHTML"
+     hx-indicator="#board">
+  <div style="color:var(--dim);font-size:0.8rem;letter-spacing:0.12em;">LOADING…</div>
+</div>
+
+<div class="settings-panel">
+  <span class="s-label">Park + Walk</span>
+  <input type="number" id="park-walk" min="0" max="120" value="20">
+  <span class="s-unit">MIN</span>
+  <div class="settings-sep"></div>
+  <span class="s-label">Buffer</span>
+  <input type="number" id="comfort" min="0" max="60" value="10">
+  <span class="s-unit">MIN</span>
+</div>
+
+<script>
+  const LS_PW = 'parkWalk', LS_CO = 'comfort';
+
+  function getSettings() {
+    return {
+      parkWalk: parseInt(localStorage.getItem(LS_PW) ?? '20'),
+      comfort:  parseInt(localStorage.getItem(LS_CO) ?? '10'),
+    };
+  }
+
+  function recomputeLeave() {
+    const panel  = document.getElementById('departure-panel');
+    const depTime = document.getElementById('dep-time');
+    const depSub  = document.getElementById('dep-sub');
+    if (!panel || !depTime || !depSub) return;
+
+    const arrMin   = parseInt(panel.dataset.arrMin);
+    const driveMin = parseInt(panel.dataset.driveMin);
+    const { parkWalk, comfort } = getSettings();
+
+    if (isNaN(arrMin) || isNaN(driveMin)) {
+      depTime.textContent = '—';
+      depSub.textContent  = '—';
+      panel.className = 'departure-panel';
+      return;
+    }
+
+    const leaveIn = arrMin - driveMin - parkWalk - comfort;
+    const leaveAt = new Date(Date.now() + leaveIn * 60000);
+    depTime.textContent = leaveAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    depSub.textContent  = leaveIn <= 0 ? '⚠ LEAVE NOW' : 'in ' + leaveIn + ' min';
+    panel.className = 'departure-panel' +
+      (leaveIn <= 0 ? ' urgent' : leaveIn <= 15 ? ' warning' : '');
+  }
+
+  // Load saved settings into inputs
+  (function() {
+    const { parkWalk, comfort } = getSettings();
+    document.getElementById('park-walk').value = parkWalk;
+    document.getElementById('comfort').value   = comfort;
+  })();
+
+  document.getElementById('park-walk').addEventListener('input', e => {
+    localStorage.setItem(LS_PW, e.target.value);
+    recomputeLeave();
+  });
+  document.getElementById('comfort').addEventListener('input', e => {
+    localStorage.setItem(LS_CO, e.target.value);
+    recomputeLeave();
+  });
+
+  document.addEventListener('htmx:afterSwap', recomputeLeave);
+
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(
+      pos => fetch('/location?lat=' + pos.coords.latitude + '&lng=' + pos.coords.longitude),
+      err => console.warn('Geolocation unavailable:', err.message),
+      { enableHighAccuracy: false, timeout: 10000 }
+    );
+  }
+</script>
+
+</body>
+</html>
